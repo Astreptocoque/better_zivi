@@ -59,7 +59,7 @@ const I18N = {
     "Compétences requises": "Vorausgesetzte Kenntnisse", "Compétences souhaitées": "Erwünschte Kenntnisse",
     "Cours du service civil": "Zivildienst-Kurse", "Semaines de début disponibles": "Verfügbare Startwochen",
     "À propos de l’établissement": "Über den Einsatzbetrieb", "Adresse de l’affectation": "Einsatzadresse",
-    "Contact": "Kontakt", "Comment postuler": "Bewerbung",
+    "Contact": "Kontakt", "Téléphone": "Telefon", "E-mail": "E-Mail", "Comment postuler": "Bewerbung",
     "Traduction enregistrée dans la base.": "In der Datenbank gespeicherte Übersetzung.",
     "Voir l’original": "Original anzeigen", "Aucune date publiée.": "Keine Daten veröffentlicht.",
     // ---- browser translator
@@ -302,7 +302,7 @@ const I18N = {
     "Compétences requises": "Conoscenze richieste", "Compétences souhaitées": "Conoscenze auspicate",
     "Cours du service civil": "Corsi del servizio civile", "Semaines de début disponibles": "Settimane d’inizio disponibili",
     "À propos de l’établissement": "Sull’istituto d’impiego", "Adresse de l’affectation": "Indirizzo dell’impiego",
-    "Contact": "Contatto", "Comment postuler": "Come candidarsi",
+    "Contact": "Contatto", "Téléphone": "Telefono", "E-mail": "E-mail", "Comment postuler": "Come candidarsi",
     "Traduction enregistrée dans la base.": "Traduzione salvata nella banca dati.",
     "Voir l’original": "Mostra l’originale", "Aucune date publiée.": "Nessuna data pubblicata.",
     // ---- browser translator

@@ -754,6 +754,34 @@ list.addEventListener("change", (e) => {
 list.addEventListener("mouseover", (e) => { const li = e.target.closest(".item"); if (li) highlight(+li.dataset.id, true); });
 list.addEventListener("mouseout", (e) => { const li = e.target.closest(".item"); if (li) highlight(+li.dataset.id, false); });
 
+/* ------------------------------------------------------------------ copy buttons */
+const copyIcon = (path) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+const COPY_ICONS = {
+  copy: copyIcon('<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>'),
+  done: copyIcon('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
+  failed: copyIcon('<path d="M6 6l12 12M18 6L6 18"/>'),
+};
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch { return false; }
+}
+function setCopyState(button, state, label) {
+  button.innerHTML = COPY_ICONS[state];
+  button.classList.toggle("failed", state === "failed");
+  button.title = label;
+  button.setAttribute("aria-label", label);
+}
+function copyBtn(text, what) {
+  const label = esc(`${t("Copier")} : ${what}`);
+  return `<button type="button" class="copy" data-copy="${esc(text)}" data-label="${label}" title="${label}" aria-label="${label}">${COPY_ICONS.copy}</button>`;
+}
+$("#drawerBody").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-copy]"); if (!b) return;
+  const ok = await copyText(b.dataset.copy);
+  setCopyState(b, ok ? "done" : "failed", ok ? t("Copié") : t("Copie impossible"));
+  clearTimeout(b.copyTimer);
+  b.copyTimer = setTimeout(() => setCopyState(b, "copy", b.dataset.label), 2000);
+});
+
 /* ------------------------------------------------------------------ detail drawer */
 let openId = null;
 async function openDetail(id) {
@@ -802,8 +830,8 @@ async function openDetail(id) {
     ${sec(t("À propos de l’établissement"), d.employer_description, "employer_description")}
     ${sec(t("Adresse de l’affectation"), addr.join("\n"))}
     <section class="d-sec"><h3>${t("Contact")}</h3><p>${esc([d.contact_name, d.contact_role].filter(Boolean).join(", "))}
-${d.contact_phone ? `<a href="tel:${esc(d.contact_phone.replace(/\s/g, ""))}">${esc(d.contact_phone)}</a>` : ""}
-${d.contact_email ? `<a href="mailto:${esc(d.contact_email)}">${esc(d.contact_email)}</a>` : ""}</p></section>
+${d.contact_phone ? `${copyBtn(d.contact_phone, t("Téléphone"))} <a href="tel:${esc(d.contact_phone.replace(/\s/g, ""))}">${esc(d.contact_phone)}</a>` : ""}
+${d.contact_email ? `${copyBtn(d.contact_email, t("E-mail"))} <a href="mailto:${esc(d.contact_email)}">${esc(d.contact_email)}</a>` : ""}</p></section>
     ${sec(t("Comment postuler"), d.how_to_apply, "how_to_apply")}`;
   markApplied(); // the attributes already used as filters show ✓
   const tb = $("#trBtn");
@@ -1125,7 +1153,7 @@ async function loadDbInfo() {
     row(t("Taille"), st.db_size ? fmtSize(st.db_size) : ""),
   ].join("");
   const cp = $("#copyPath");
-  if (cp) cp.onclick = async () => { try { await navigator.clipboard.writeText(st.db_path); cp.textContent = t("Copié"); } catch { cp.textContent = t("Copie impossible"); } };
+  if (cp) cp.onclick = async () => { cp.textContent = (await copyText(st.db_path)) ? t("Copié") : t("Copie impossible"); };
   renderBackup(byLang);
   const trHere = byLang[LANG] || 0;
   $("#dzFav").textContent = tn(st.favorites, "{n} favori", "{n} favoris");

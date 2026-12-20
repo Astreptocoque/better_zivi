@@ -479,6 +479,13 @@ span.d-attr[data-apply] { padding-right: 1.5rem; }
 .d-sec { margin: 1.2rem 0; }
 .d-sec h3 { border-bottom: 1px solid var(--line); padding-bottom: .25rem; }
 .d-sec a { color: var(--spruce); }
+.copy {
+  display: inline-grid; place-items: center; width: 1.7rem; height: 1.7rem; padding: 0; margin: .1rem .2rem .1rem 0;
+  border: 1px solid var(--line); border-radius: 6px; background: none; color: var(--spruce); cursor: pointer; vertical-align: middle;
+}
+.copy:hover { border-color: var(--spruce); background: var(--mist); }
+.copy.failed { color: var(--red); }
+.copy svg { width: 15px; height: 15px; }
 .d-sec p { white-space: pre-line; line-height: 1.5; max-width: 72ch; margin: .3rem 0; }
 .cal { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: .6rem; }
 .cal .m b { display: block; font-size: .85rem; margin-bottom: .2rem; }
