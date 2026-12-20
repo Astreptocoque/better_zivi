@@ -436,12 +436,30 @@ body.map-full #filters, body.map-full #results { display: none; }
 }
 
 /* ---- drawer */
-/* opens on the left, over the filters and results, without dimming or blocking the map */
-.drawer { position: fixed; inset: 0; z-index: 2000; display: flex; justify-content: flex-start; pointer-events: none; }
+/* opens on the left, over the filters and results (or on the right, if the user moved it),
+   without dimming or blocking the map */
+.drawer { position: fixed; inset: 0; z-index: 2000; display: flex; justify-content: flex-end; pointer-events: none; }
+.drawer.left { justify-content: flex-start; }
 .drawer[hidden] { display: none; }
-.drawer-panel { width: min(640px, 100%); height: 100%; overflow: auto; background: var(--panel); padding: 1.4rem 1.6rem 3rem; position: relative; pointer-events: auto; box-shadow: 4px 0 18px rgba(10, 20, 15, .18); }
+.drawer-panel { width: min(640px, 100%); height: 100%; overflow: auto; background: var(--panel); padding: 0 1.6rem 3rem; position: relative; pointer-events: auto; box-shadow: -4px 0 18px rgba(10, 20, 15, .18); }
+.drawer.left .drawer-panel { box-shadow: 4px 0 18px rgba(10, 20, 15, .18); }
 .close { position: absolute; right: .8rem; top: .6rem; border: 0; background: none; font-size: 1.8rem; cursor: pointer; color: var(--slate); }
-.d-num { color: var(--slate); margin: 0; }
+/* number, sector and title stay on top while the entry scrolls, with the two buttons over them */
+.drawer-panel { scroll-padding-top: 7rem; } /* keyboard focus is not hidden under them */
+.drawer-btns { position: sticky; top: 0; z-index: 3; height: 0; margin: 0 -1.6rem; }
+.d-head {
+  position: sticky; top: 0; z-index: 2; margin: 0 -1.6rem .6rem; padding: 1.4rem 1.6rem .5rem;
+  background: var(--panel); border-bottom: 1px solid var(--line);
+}
+.d-head .d-title { margin-bottom: 0; }
+.drawer-side {
+  position: absolute; right: 2.9rem; top: .95rem; display: grid; place-items: center; width: 2rem; height: 2rem; padding: 0;
+  border: 0; border-radius: 6px; background: none; color: var(--slate); cursor: pointer;
+}
+.drawer-side:hover { background: var(--mist); color: var(--spruce); }
+.drawer-side svg { width: 18px; height: 18px; }
+@media (max-width: 640px) { .drawer-side { display: none; } } /* the panel fills the screen */
+.d-num { color: var(--slate); margin: 0; padding-right: 3.6rem; }
 .d-title { font-size: 1.45rem; margin: .1rem 0 .3rem; line-height: 1.25; }
 .d-who { margin: 0 0 1rem; }
 .d-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: .6rem 1rem; margin: 1rem 0; }
@@ -480,6 +498,13 @@ span.d-attr[data-apply] { padding-right: 1.5rem; }
 .d-sec { margin: 1.2rem 0; }
 .d-sec h3 { border-bottom: 1px solid var(--line); padding-bottom: .25rem; }
 .d-sec a { color: var(--spruce); }
+.copy {
+  display: inline-grid; place-items: center; width: 1.7rem; height: 1.7rem; padding: 0; margin: .1rem .2rem .1rem 0;
+  border: 1px solid var(--line); border-radius: 6px; background: none; color: var(--spruce); cursor: pointer; vertical-align: middle;
+}
+.copy:hover { border-color: var(--spruce); background: var(--mist); }
+.copy.failed { color: var(--red); }
+.copy svg { width: 15px; height: 15px; }
 .d-sec p { white-space: pre-line; line-height: 1.5; max-width: 72ch; margin: .3rem 0; }
 .cal { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: .6rem; }
 .cal .m b { display: block; font-size: .85rem; margin-bottom: .2rem; }

@@ -194,14 +194,15 @@ const FitControl = L.Control.extend({
 });
 const fitControl = new FitControl().addTo(map);
 function fitToResults() {
-  if (!cluster.getLayers().length) return;
-  map.fitBounds(cluster.getBounds(), { padding: [30, 30], maxZoom: 13 });
+  const shown = solo ? L.featureGroup(solo.layer.getLayers()) : cluster;
+  if (!shown.getLayers().length) return;
+  map.fitBounds(shown.getBounds(), { padding: [30, 30], maxZoom: 13 });
 }
 function renderFitBtn() {
   const label = t("Recentrer sur les affectations affichées");
   fitControl.btn.title = label;
   fitControl.btn.setAttribute("aria-label", label);
-  fitControl.btn.disabled = !cluster.getLayers().length;
+  fitControl.btn.disabled = !(solo ? solo.count : cluster.getLayers().length);
 }
 function renderFullBtn() {
   const on = document.body.classList.contains("map-full");
@@ -244,7 +245,61 @@ function drawPoints(points) {
   });
   cluster.addLayers(markers);
   renderFitBtn();
-  if (!fitted && markers.length) { map.fitBounds(cluster.getBounds(), { padding: [20, 20], maxZoom: 11 }); fitted = true; }
+  // while one entry is shown alone the view stays put: closing the panel fits it
+  if (!fitted && markers.length && !solo) { map.fitBounds(cluster.getBounds(), { padding: [20, 20], maxZoom: 11 }); fitted = true; }
+}
+/* While an entry is open the map shows its place(s) only, at the same zoom: the clusters are
+   taken off the map (a search can still update them) and put back when the panel closes. */
+let solo = null; // { layer, count, center, zoom: the view to come back to, moved: by the user }
+let revealing = false, moving = false; // the map is being moved by revealSolo / by anything
+map.on("movestart", () => { moving = true; });
+function showOnlyOnMap(d) {
+  if (!solo && moving) { // let the current move end, so that the view to come back to is the right one
+    map.once("moveend", () => { if (openId === d.id) showOnlyOnMap(d); });
+    return;
+  }
+  const { center, zoom, moved } = solo || { center: map.getCenter(), zoom: map.getZoom(), moved: false };
+  if (solo) solo.layer.remove();
+  const sector = sectorCode(d.sector);
+  const markers = (d.locations || []).filter((l) => l.lat != null && l.lon != null)
+    .map((l) => L.marker([l.lat, l.lon], { icon: dotIcon(sector, favs.has(d.id)), title: d.title, sector: sector || "x" }));
+  solo = { layer: L.layerGroup(markers), count: markers.length, center, zoom, moved };
+  cluster.remove();
+  solo.layer.addTo(map);
+  renderFitBtn();
+  renderMapInfo();
+  revealSolo();
+}
+/* Moves the map, without zooming, if the entry is outside the part the panel leaves free. */
+function revealSolo() {
+  const box = map.getContainer().getBoundingClientRect();
+  const markers = solo ? solo.layer.getLayers() : [];
+  if (!box.width || !markers.length) return; // map not displayed (phones), or no known place
+  const panel = $("#drawer .drawer-panel").getBoundingClientRect();
+  const onLeft = $("#drawer").classList.contains("left");
+  let x0 = onLeft ? Math.max(0, panel.right - box.left) : 0;
+  let x1 = onLeft ? box.width : Math.min(box.width, panel.left - box.left);
+  if (x1 - x0 < 60) { x0 = 0; x1 = box.width; } // the panel covers the whole map
+  const pad = 20;
+  const points = markers.map((m) => map.latLngToContainerPoint(m.getLatLng()));
+  if (points.some((p) => p.x >= x0 + pad && p.x <= x1 - pad && p.y >= pad && p.y <= box.height - pad)) return;
+  const center = map.getSize().divideBy(2).add([points[0].x - (x0 + x1) / 2, points[0].y - box.height / 2]);
+  revealing = true; // no animation: its end would look like a move by the user
+  map.setView(map.containerPointToLatLng(center), map.getZoom(), { animate: false });
+  revealing = false;
+}
+function showAllOnMap() {
+  if (!solo) return;
+  const { layer, center, zoom, moved } = solo;
+  layer.remove();
+  // the user's own moves are kept; otherwise back to the view from before the entry
+  if (!moved) map.setView(center, zoom, { animate: false }); // solo still set: not a move by the user
+  solo = null;
+  if (moved) onMapMoved();
+  cluster.addTo(map);
+  renderFitBtn();
+  renderMapInfo();
+  if (!fitted && cluster.getLayers().length) { map.fitBounds(cluster.getBounds(), { padding: [20, 20], maxZoom: 11 }); fitted = true; }
 }
 map.on("popupopen", (e) => {
   const b = e.popup.getElement().querySelector("[data-open]");
@@ -269,11 +324,17 @@ function fitCenters() {
   map.fitBounds(bounds, { padding: [20, 20] });
   fitted = true;
 }
-map.on("moveend", () => {
+function onMapMoved() {
+  moving = false;
+  if (solo) { // "visible on the map" is updated when the entry closes, if the user moved the map
+    if (!revealing) solo.moved = true;
+    return;
+  }
   const b = map.getBounds();
   bbox = [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()];
   if (S.bboxOnly) runSearch();
-});
+}
+map.on("moveend", onMapMoved);
 map.on("click", (e) => {
   if (!$("#clickAdd").checked) return;
   addCenter({ label: `${t("Point")} ${e.latlng.lat.toFixed(3)} ; ${e.latlng.lng.toFixed(3)}`, lat: e.latlng.lat, lon: e.latlng.lng });
@@ -301,8 +362,13 @@ async function runSearchNow() {
   drawPoints(res.points || []);
   setFavCount(res.favorites);
   renderMapKey(res.facets?.sector || []);
-  $("#mapInfo").textContent = tn(res.points.length, "{n} lieu sur la carte", "{n} lieux sur la carte") +
-    (res.unlocated ? ` · ${tn(res.unlocated, "{n} résultat sans localisation", "{n} résultats sans localisation")}` : "");
+  renderMapInfo();
+}
+function renderMapInfo() {
+  const places = solo ? solo.count : lastResult?.points?.length || 0;
+  const unlocated = solo ? 0 : lastResult?.unlocated;
+  $("#mapInfo").textContent = tn(places, "{n} lieu sur la carte", "{n} lieux sur la carte") +
+    (unlocated ? ` · ${tn(unlocated, "{n} résultat sans localisation", "{n} résultats sans localisation")}` : "");
 }
 const runSearch = debounce(runSearchNow, 250);
 /* Colour key of the map, shown when the "i" next to the place count is hovered or focused:
@@ -727,6 +793,7 @@ async function toggleFavorite(id) {
   setFavCount(r.count);
   for (const b of $$(`[data-fav="${id}"]`)) b.outerHTML = favBtn(id);
   for (const m of markersById.get(id) || []) m.setIcon(dotIcon(m.options.sector, r.favorite));
+  if (solo && openId === id) solo.layer.eachLayer((m) => m.setIcon(dotIcon(m.options.sector, r.favorite)));
   if (S.favorites_only) runSearchNow(); // the entry leaves (or joins) the list, map and filters
 }
 document.addEventListener("click", (e) => {
@@ -754,11 +821,40 @@ list.addEventListener("change", (e) => {
 list.addEventListener("mouseover", (e) => { const li = e.target.closest(".item"); if (li) highlight(+li.dataset.id, true); });
 list.addEventListener("mouseout", (e) => { const li = e.target.closest(".item"); if (li) highlight(+li.dataset.id, false); });
 
+/* ------------------------------------------------------------------ copy buttons */
+const copyIcon = (path) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+const COPY_ICONS = {
+  copy: copyIcon('<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>'),
+  done: copyIcon('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
+  failed: copyIcon('<path d="M6 6l12 12M18 6L6 18"/>'),
+};
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch { return false; }
+}
+function setCopyState(button, state, label) {
+  button.innerHTML = COPY_ICONS[state];
+  button.classList.toggle("failed", state === "failed");
+  button.title = label;
+  button.setAttribute("aria-label", label);
+}
+function copyBtn(text, what) {
+  const label = esc(`${t("Copier")} : ${what}`);
+  return `<button type="button" class="copy" data-copy="${esc(text)}" data-label="${label}" title="${label}" aria-label="${label}">${COPY_ICONS.copy}</button>`;
+}
+$("#drawerBody").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-copy]"); if (!b) return;
+  const ok = await copyText(b.dataset.copy);
+  setCopyState(b, ok ? "done" : "failed", ok ? t("Copié") : t("Copie impossible"));
+  clearTimeout(b.copyTimer);
+  b.copyTimer = setTimeout(() => setCopyState(b, "copy", b.dataset.label), 2000);
+});
+
 /* ------------------------------------------------------------------ detail drawer */
 let openId = null;
 async function openDetail(id) {
   let d;
   try { d = await (await api(withLang(`/api/assignment/${id}`))).json(); } catch (e) { alert(e.message); return; }
+  if (openId !== id) $(".drawer-panel").scrollTop = 0; // another entry, opened with the panel still open
   openId = id;
   if (d.favorite) favs.add(id); else favs.delete(id);
   // each attribute can be clicked (a "+" shows on hover) to filter on that value
@@ -772,9 +868,10 @@ async function openDetail(id) {
   const sec = (title, text, field) => (text
     ? `<section class="d-sec"><h3>${title}</h3><p${field ? ` data-tr data-field="${field}"${lang}` : ""}>${esc(text)}</p></section>` : "");
   const addr = (d.locations || []).map((l) => l.label || [l.plz, l.city].filter(Boolean).join(" ")).filter(Boolean);
+  const contact = [d.contact_name, d.contact_role].filter(Boolean).join(", ");
   $("#drawerBody").innerHTML = `
-    <p class="d-num">${t("N°")} ${esc(d.number)}${(d.canton || "").split(",").filter(Boolean).map((c) => ` · <span class="d-attr"${applyAttr({ canton: [c] })}>${esc(c)}</span>`).join("")}${d.sector ? ` · <span class="sec d-attr" style="--c:${sectorColor(sectorCode(d.sector))}"${applyAttr({ sector: [d.sector] })}>${esc(sectorName(d.sector))}</span>` : ""}</p>
-    <h2 class="d-title" id="dTitle" data-tr data-field="title"${lang}>${esc(d.title)}</h2>
+    <header class="d-head"><p class="d-num">${t("N°")} ${esc(d.number)}${(d.canton || "").split(",").filter(Boolean).map((c) => ` · <span class="d-attr"${applyAttr({ canton: [c] })}>${esc(c)}</span>`).join("")}${d.sector ? ` · <span class="sec d-attr" style="--c:${sectorColor(sectorCode(d.sector))}"${applyAttr({ sector: [d.sector] })}>${esc(sectorName(d.sector))}</span>` : ""}</p>
+    <h2 class="d-title" id="dTitle" data-tr data-field="title"${lang}>${esc(d.title)}</h2></header>
     <p class="d-who">${esc(d.employer)} · ${esc(d.place || "")}</p>
     <p class="d-actions"><a class="btn primary" href="${esc(d.url)}" target="_blank" rel="noopener">${t("Ouvrir sur ZiviConnect")}</a>
        ${d.locations.some((l) => l.lat != null) ? `<button class="btn" type="button" id="zoomTo">${t("Voir sur la carte")}</button>` : ""}
@@ -801,9 +898,9 @@ async function openDetail(id) {
     <section class="d-sec"><h3>${t("Semaines de début disponibles")}</h3>${calendar(d.weeks || [])}</section>
     ${sec(t("À propos de l’établissement"), d.employer_description, "employer_description")}
     ${sec(t("Adresse de l’affectation"), addr.join("\n"))}
-    <section class="d-sec"><h3>${t("Contact")}</h3><p>${esc([d.contact_name, d.contact_role].filter(Boolean).join(", "))}
-${d.contact_phone ? `<a href="tel:${esc(d.contact_phone.replace(/\s/g, ""))}">${esc(d.contact_phone)}</a>` : ""}
-${d.contact_email ? `<a href="mailto:${esc(d.contact_email)}">${esc(d.contact_email)}</a>` : ""}</p></section>
+    <section class="d-sec"><h3>${t("Contact")}</h3><p>${contact ? `${copyBtn(contact, t("Nom"))} ${esc(contact)}` : ""}
+${d.contact_phone ? `${copyBtn(d.contact_phone, t("Téléphone"))} <a href="tel:${esc(d.contact_phone.replace(/\s/g, ""))}">${esc(d.contact_phone)}</a>` : ""}
+${d.contact_email ? `${copyBtn(d.contact_email, t("E-mail"))} <a href="mailto:${esc(d.contact_email)}">${esc(d.contact_email)}</a>` : ""}</p></section>
     ${sec(t("Comment postuler"), d.how_to_apply, "how_to_apply")}`;
   markApplied(); // the attributes already used as filters show ✓
   const tb = $("#trBtn");
@@ -817,11 +914,14 @@ ${d.contact_email ? `<a href="mailto:${esc(d.contact_email)}">${esc(d.contact_em
   if (z) z.onclick = () => {
     if (window.matchMedia("(max-width: 980px)").matches) closeDrawer(); // phones: the panel covers the map
     showPane("mapPane");
-    const l = d.locations.find((x) => x.lat != null); map.setView([l.lat, l.lon], 13);
+    const l = d.locations.find((x) => x.lat != null); map.setView([l.lat, l.lon], 13, { animate: false });
+    if (solo) { revealSolo(); return; } // the panel stays open, with this entry alone on the map
     const m = (markersById.get(id) || [])[0];
     if (m) cluster.zoomToShowLayer(m, () => m.openPopup());
   };
+  setDrawerSide(!!store.get("zivi.drawerLeft", true));
   $("#drawer").hidden = false; $("#drawerClose").focus();
+  showOnlyOnMap(d); // once the panel is displayed: its position counts
 }
 /* ------------------------------------------------------------------ translation
    Uses the browser's built-in, on-device Translator API (Chrome / Edge 138+): nothing is
@@ -988,7 +1088,7 @@ function calendar(weeks) {
   return `<div class="cal">${Object.entries(months).map(([ym, ws]) => `<div class="m"><b>${name(ym)}</b>${ws.map((w) =>
     `<span class="${(from && w >= from && (!to || w <= to)) || (!from && to && w <= to) ? "in" : ""}">${w.slice(8)}.${w.slice(5, 7)}</span>`).join("")}</div>`).join("")}</div>`;
 }
-function closeDrawer() { $("#drawer").hidden = true; openId = null; }
+function closeDrawer() { $("#drawer").hidden = true; openId = null; showAllOnMap(); }
 /* An attribute of the open entry was clicked: add that filter in the background (the panel
    stays open, so several can be added), or remove it if it is already on (✓).
    Lists (sector, canton, task types…) gain the value; yes/no and ranges take it. */
@@ -1032,6 +1132,23 @@ $("#drawerBody").addEventListener("keydown", (e) => {
   if (el && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); applyAttribute(el); }
 });
 $("#drawerClose").addEventListener("click", closeDrawer);
+/* The panel opens on the left, or on the right if the user moved it there (remembered).
+   The icon shows the side the button moves it to. */
+const sideIcon = (x) => `<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="${x}" y="2.8" width="5" height="10.4" rx="1.2" fill="currentColor"/></svg>`;
+function setDrawerSide(left) {
+  const label = left ? t("Placer le panneau à droite") : t("Placer le panneau à gauche");
+  $("#drawer").classList.toggle("left", left);
+  const b = $("#drawerSide");
+  b.innerHTML = sideIcon(left ? 9.2 : 1.8);
+  b.title = label;
+  b.setAttribute("aria-label", label);
+}
+$("#drawerSide").addEventListener("click", () => {
+  const left = !$("#drawer").classList.contains("left");
+  store.set("zivi.drawerLeft", left);
+  setDrawerSide(left);
+  revealSolo(); // the panel may now cover the entry
+});
 $("#drawer").addEventListener("click", (e) => { if (e.target.id === "drawer") closeDrawer(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#drawer").hidden) closeDrawer(); });
 
@@ -1126,7 +1243,7 @@ async function loadDbInfo() {
     row(t("Taille"), st.db_size ? fmtSize(st.db_size) : ""),
   ].join("");
   const cp = $("#copyPath");
-  if (cp) cp.onclick = async () => { try { await navigator.clipboard.writeText(st.db_path); cp.textContent = t("Copié"); } catch { cp.textContent = t("Copie impossible"); } };
+  if (cp) cp.onclick = async () => { cp.textContent = (await copyText(st.db_path)) ? t("Copié") : t("Copie impossible"); };
   renderBackup(byLang);
   const trHere = byLang[LANG] || 0;
   $("#dzFav").textContent = tn(st.favorites, "{n} favori", "{n} favoris");
